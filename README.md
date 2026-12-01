@@ -1,36 +1,42 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# ActiveDesign
 
-## Getting Started
+AI B-roll editor for KM Active Design. It turns a client's raw Google Drive footage into 9:16 Reels with text on screen.
 
-First, run the development server:
+**Slice 1: Library + indexer.** Add a client and their Drive folder. A background worker (Vercel Sandbox + ffmpeg) streams each clip from Drive, makes a 480p proxy and thumbnails, has Gemini log timestamped moments, and embeds them for search.
+**Slice 2: Brief → drafts.** Write a hook and 2–4 lines, or ask for ideas. The app builds three alternative drafts (Best match / Face-forward / Details & close-ups) and plays them in a phone preview.
+
+Coming next: Slice 3 (editor) and Slice 4 (export to Drive).
+
+## How it works
+
+| Piece | Where |
+| --- | --- |
+| Password gate | `proxy.ts`, `app/api/login` |
+| Drive (service account, read-only) | `lib/google.ts` |
+| Indexer worker (runs in Vercel Sandbox) | `worker/indexer.mjs`, launched by `lib/sandbox.ts` |
+| Resume if the worker stops | `lib/runs.ts` (on every status check) + daily cron `app/api/cron/resume` |
+| Semantic search | `match_moments` in Postgres (pgvector), `app/api/clients/[id]/search` |
+| Auto-assembly rules | `lib/assemble.ts`, timing in `lib/timing.ts` |
+| Cost log | `ai_calls` table; shown on the indexing card |
+
+Rules built into the assembler:
+- The person's face goes first when possible.
+- Moments used in the client's last 5 exports are skipped.
+- Shots flagged as low quality are skipped.
+- Shots run 2.5–5 s each and are timed to the text lines.
+- Back-to-back shots from the same take are avoided.
+- The three drafts are pushed apart from each other.
+
+## Environment variables
+
+See `.env.example`. Set them in Vercel → Project → Settings → Environment Variables.
+
+## Local dev
 
 ```bash
+npm install
+cp .env.example .env.local   # fill in values
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
-
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Indexing needs a Vercel OIDC token locally (`vercel env pull`); in the deployed app it works automatically.

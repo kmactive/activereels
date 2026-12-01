@@ -1,9 +1,11 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
+  // The indexer script is read at runtime and shipped into a Vercel Sandbox.
+  outputFileTracingIncludes: {
+    "/api/**": ["./worker/**"],
+  },
+  images: { unoptimized: true },
   turbopack: {
     rules: {
       "*.css": {

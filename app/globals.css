@@ -1,26 +1,66 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-teal-glow: #2ef2d6;
+  --color-teal-deep: #12b5a0;
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --shadow-glow: 0 0 0 1px rgb(46 242 214 / 0.55), 0 0 24px rgb(46 242 214 / 0.35);
+  --shadow-soft: 0 10px 40px -12px rgb(0 0 0 / 0.35);
+}
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg: #f5f6f3;
+  --panel: #ffffff;
+  --panel-2: #eef0ec;
+  --line: rgb(15 23 20 / 0.08);
+  --text: #0f1714;
+  --muted: #5d6b66;
+  color-scheme: light;
 }
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+.dark {
+  --bg: #0b0f0e;
+  --panel: #121816;
+  --panel-2: #18201e;
+  --line: rgb(255 255 255 / 0.07);
+  --text: #eef3f1;
+  --muted: #8a9893;
+  color-scheme: dark;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background:
+    radial-gradient(1200px 600px at 85% -10%, rgb(46 242 214 / 0.07), transparent 60%),
+    radial-gradient(900px 500px at -10% 110%, rgb(120 160 120 / 0.06), transparent 60%),
+    var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+  background-attachment: fixed;
 }
+
+@layer components {
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 1.25rem; box-shadow: var(--shadow-soft); }
+  .panel-2 { background: var(--panel-2); border-radius: 1rem; }
+  .muted { color: var(--muted); }
+  .hairline { border-color: var(--line); }
+  .btn { display: inline-flex; align-items: center; gap: .5rem; border-radius: 999px; padding: .6rem 1.1rem; font-weight: 500; font-size: .9rem; transition: all .2s ease; white-space: nowrap; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn-primary { background: var(--color-teal-glow); color: #04201b; box-shadow: 0 0 22px rgb(46 242 214 / .35); }
+  .btn-primary:hover:not(:disabled) { box-shadow: 0 0 32px rgb(46 242 214 / .55); transform: translateY(-1px); }
+  .btn-ghost { background: var(--panel-2); color: var(--text); }
+  .btn-ghost:hover:not(:disabled) { box-shadow: inset 0 0 0 1px rgb(46 242 214 / .5); }
+  .input { width: 100%; background: var(--panel-2); border: 1px solid transparent; border-radius: .9rem; padding: .75rem 1rem; outline: none; transition: all .2s; color: var(--text); }
+  .input:focus { border-color: rgb(46 242 214 / .6); box-shadow: 0 0 0 4px rgb(46 242 214 / .12); }
+  .chip { display: inline-flex; align-items: center; gap: .3rem; border-radius: 999px; padding: .2rem .6rem; font-size: .72rem; background: var(--panel-2); color: var(--muted); }
+  .chip-on { background: rgb(46 242 214 / .16); color: var(--color-teal-deep); }
+  .dark .chip-on { color: var(--color-teal-glow); }
+  .label { font-size: .75rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+}
+
+@keyframes textIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes shimmer { 0% { background-position: -400px 0; } 100% { background-position: 400px 0; } }
+.text-in-fade-slide { animation: textIn .45s cubic-bezier(.2,.8,.2,1) both; }
+.text-in-fade { animation: fadeIn .45s ease both; }
+.skeleton { background: linear-gradient(90deg, var(--panel-2) 0, var(--panel) 50%, var(--panel-2) 100%); background-size: 800px 100%; animation: shimmer 1.4s infinite linear; }

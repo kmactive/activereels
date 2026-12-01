@@ -6,6 +6,7 @@ const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
   // Override default ignores of eslint-config-next.
+  { rules: { "@next/next/no-img-element": "off" } }, // thumbnails are short-lived signed URLs
   globalIgnores([
     // Default ignores of eslint-config-next:
     ".next/**",
