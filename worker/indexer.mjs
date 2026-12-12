@@ -86,15 +86,16 @@ function run(bin, args, { timeoutMs = 60 * 60 * 1000 } = {}) {
 }
 
 const driveUrl = (id) => E.DRIVE_URL_OVERRIDE ? E.DRIVE_URL_OVERRIDE.replace("{id}", id) : `https://www.googleapis.com/drive/v3/files/${id}?alt=media&supportsAllDrives=true`;
-const httpIn = (token) => [
+// ffmpeg 7 understands reconnect_on_network_error; the bundled ffprobe (4.0) doesn't, so probes leave it out.
+const httpIn = (token, { probe = false } = {}) => [
   "-headers", `Authorization: Bearer ${token}\r\n`,
-  "-reconnect", "1", "-reconnect_on_network_error", "1", "-reconnect_delay_max", "10",
+  "-reconnect", "1", ...(probe ? [] : ["-reconnect_on_network_error", "1"]), "-reconnect_delay_max", "10",
 ];
 
 async function probe(fileId) {
   const token = await driveToken();
   const out = await run(ffprobe.path, [
-    "-v", "error", ...httpIn(token),
+    "-v", "error", ...httpIn(token, { probe: true }),
     "-show_entries", "format=duration:stream=codec_type,width,height,r_frame_rate:stream_side_data=rotation",
     "-of", "json", driveUrl(fileId),
   ], { timeoutMs: 5 * 60 * 1000 });
