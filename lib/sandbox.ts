@@ -4,6 +4,7 @@ import path from "node:path";
 import { Sandbox } from "@vercel/sandbox";
 import { env } from "./env";
 import { db } from "./supabase";
+import { connectionRefreshToken } from "./google";
 
 const WORKDIR = "/vercel/sandbox/indexer";
 
@@ -17,7 +18,6 @@ export async function launchIndexer(runId: string): Promise<string> {
     SUPABASE_URL: env.supabaseUrl(),
     SUPABASE_SERVICE_ROLE_KEY: env.supabaseServiceKey(),
     GEMINI_API_KEY: env.geminiKey(),
-    GOOGLE_SERVICE_ACCOUNT_JSON: env.serviceAccountJson(),
     GEMINI_MODEL: env.geminiModel(),
     GEMINI_EMBED_MODEL: env.embedModel(),
     GEMINI_PRICE_INPUT_PER_M: String(env.priceIn()),
@@ -25,6 +25,16 @@ export async function launchIndexer(runId: string): Promise<string> {
     GEMINI_PRICE_EMBED_PER_M: String(env.priceEmbed()),
     INDEX_CONCURRENCY: process.env.INDEX_CONCURRENCY || "2",
   };
+  // Drive access for this client's footage: their connected Google account, or the shared service account.
+  const { data: run } = await db().from("index_runs").select("clients(google_connection_id)").eq("id", runId).single();
+  const connectionId = (run?.clients as { google_connection_id?: string | null } | null)?.google_connection_id;
+  if (connectionId) {
+    secrets.GOOGLE_REFRESH_TOKEN = await connectionRefreshToken(connectionId);
+    secrets.GOOGLE_CLIENT_ID = env.googleClientId();
+    secrets.GOOGLE_CLIENT_SECRET = env.googleClientSecret();
+  } else {
+    secrets.GOOGLE_SERVICE_ACCOUNT_JSON = env.serviceAccountJson();
+  }
 
   let sandbox: Sandbox;
   const base = { resources: { vcpus: 4 }, persistent: false, env: secrets, tags: { app: "activedesign", run: runId } };

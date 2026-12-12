@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ArrowLeft, Check, User } from "lucide-react";
+import { ArrowLeft, Check, Pencil, User } from "lucide-react";
 import { api } from "@/lib/api";
 import { PhonePreview } from "@/components/PhonePreview";
 import type { Brief, Draft } from "@/lib/types";
@@ -67,8 +67,11 @@ export default function BriefPage() {
       {pick && (
         <div className="panel p-5 flex flex-wrap items-center justify-between gap-4">
           <p className="text-sm">
-            Nice pick. <span className="muted">The editor (swap shots, edit text, trim) and 1080×1920 export arrive in the next slices.</span>
+            Nice pick. <span className="muted">Swap shots, edit the text and restyle it in the editor. 1080×1920 export arrives in the next slice.</span>
           </p>
+          <Link href={`/drafts/${pick}`} className="btn btn-primary">
+            <Pencil className="size-4" /> Open in editor
+          </Link>
         </div>
       )}
     </div>

@@ -26,10 +26,21 @@ const MAX_PROXY_BYTES = 45 * 1024 * 1024; // stays under Supabase's 50 MB per-fi
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
-// ---------- Google service account ----------
+// ---------- Google Drive access (connected account, or the shared service account) ----------
 let tok = null;
 async function driveToken() {
   if (tok && tok.exp > Date.now() + 120_000) return tok.token;
+  if (E.GOOGLE_REFRESH_TOKEN) {
+    const r = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: E.GOOGLE_REFRESH_TOKEN, client_id: E.GOOGLE_CLIENT_ID, client_secret: E.GOOGLE_CLIENT_SECRET }),
+    });
+    const j = await r.json();
+    if (!r.ok) throw new Error(`Google auth: ${j.error_description || j.error}`);
+    tok = { token: j.access_token, exp: Date.now() + j.expires_in * 1000 };
+    return tok.token;
+  }
   const raw = E.GOOGLE_SERVICE_ACCOUNT_JSON.trim();
   const sa = JSON.parse(raw.startsWith("{") ? raw : Buffer.from(raw, "base64").toString("utf8"));
   const key = String(sa.private_key).replace(/\\n/g, "\n");

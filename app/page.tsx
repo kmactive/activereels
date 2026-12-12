@@ -1,23 +1,34 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { FolderOpen, Plus, Sparkles, X } from "lucide-react";
 import { api } from "@/lib/api";
+import { DrivePicker, type Connection } from "@/components/DrivePicker";
 
 type Row = { id: string; name: string; person_name: string | null; clip_count: number; indexed_count: number; moment_count: number };
 
-const NAMMY_CONTEXT =
-  "Biological / holistic dentist in San Francisco (\"SF Green Dentist\"). Oral health as the gateway to whole-body health and longevity. Audience: health-conscious biohackers; goal is growing followers. Content pillars: Mouth-Body, Biological Dentistry, Sustainability, Prevention, Sleep and Jaw, Lifestyle. Strongest angles: contrarian, insider truths about the dental industry, longevity habits.";
+export default function Page() {
+  return (
+    <Suspense>
+      <Home />
+    </Suspense>
+  );
+}
 
-export default function Home() {
+function Home() {
   const [clients, setClients] = useState<Row[] | null>(null);
-  const [adding, setAdding] = useState(false);
+  // Coming back from Google's sign-in reopens the "Add client" window with that account picked.
+  const params = useSearchParams();
+  const [returned] = useState(() => ({ connected: params.get("drive_connected"), error: params.get("drive_error") }));
+  const [adding, setAdding] = useState(() => !!(returned.connected || returned.error));
   const [hc, setHc] = useState<{ serviceAccountEmail: string | null } | null>(null);
   const load = () => api<{ clients: Row[] }>("/api/clients").then((d) => setClients(d.clients)).catch(() => setClients([]));
   useEffect(() => {
     load();
     fetch("/api/health").then((r) => r.json()).then(setHc);
-  }, []);
+    if (returned.connected || returned.error) window.history.replaceState(null, "", "/");
+  }, [returned]);
 
   return (
     <div className="space-y-10 pt-6">
@@ -52,28 +63,69 @@ export default function Home() {
           <button onClick={() => setAdding(true)} className="panel p-6 text-left border-dashed hover:shadow-glow transition-all">
             <Sparkles className="size-6 text-teal-glow" />
             <h2 className="text-lg font-semibold mt-4">Add your first client</h2>
-            <p className="muted text-sm mt-1">Paste their Google Drive footage folder and we&apos;ll watch every clip for you.</p>
+            <p className="muted text-sm mt-1">Connect Google Drive, pick their footage folder, and we&apos;ll watch every clip for you.</p>
           </button>
         )}
       </section>
 
-      {adding && <AddClient onClose={() => setAdding(false)} onDone={load} saEmail={hc?.serviceAccountEmail ?? null} />}
+      {adding && (
+        <AddClient
+          onClose={() => setAdding(false)}
+          onDone={load}
+          saEmail={hc?.serviceAccountEmail ?? null}
+          connectedId={returned.connected}
+          driveError={returned.error}
+        />
+      )}
     </div>
   );
 }
 
-function AddClient({ onClose, onDone, saEmail }: { onClose: () => void; onDone: () => void; saEmail: string | null }) {
-  const [name, setName] = useState("Dr. Nammy Patel");
-  const [folder, setFolder] = useState("https://drive.google.com/drive/folders/1DqvZ12C-9OwfsFW7_3WpDLf3zMHWeAnx");
-  const [person, setPerson] = useState("Dr. Nammy");
-  const [context, setContext] = useState(NAMMY_CONTEXT);
+function AddClient({
+  onClose,
+  onDone,
+  saEmail,
+  connectedId,
+  driveError,
+}: {
+  onClose: () => void;
+  onDone: () => void;
+  saEmail: string | null;
+  connectedId: string | null;
+  driveError: string | null;
+}) {
+  const [name, setName] = useState("");
+  const [person, setPerson] = useState("");
+  const [context, setContext] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(driveError || "");
+  const [conns, setConns] = useState<{ connections: Connection[]; oauthReady: boolean } | null>(null);
+  const [connectionId, setConnectionId] = useState<string>(connectedId || "");
+  const [picked, setPicked] = useState<{ id: string; name: string } | null>(null);
+  const [link, setLink] = useState("");
+  const [pasteLink, setPasteLink] = useState(false);
+
+  useEffect(() => {
+    api<{ connections: Connection[]; oauthReady: boolean }>("/api/google/connections")
+      .then((d) => {
+        setConns(d);
+        setConnectionId((cur) => (cur && d.connections.some((c) => c.id === cur) ? cur : d.connections[0]?.id || ""));
+      })
+      .catch(() => setConns({ connections: [], oauthReady: false }));
+  }, []);
+
+  const useOAuth = !!conns?.oauthReady;
+  const connectHref = "/api/google/connect?return=/";
+  const folder = useOAuth && !pasteLink ? picked?.id || "" : link;
+
   const save = async () => {
     setBusy(true);
     setError("");
     try {
-      const { client } = await api<{ client: { id: string } }>("/api/clients", { method: "POST", json: { name, folder, person_name: person, context } });
+      const { client } = await api<{ client: { id: string } }>("/api/clients", {
+        method: "POST",
+        json: { name, folder, person_name: person, context, connection_id: useOAuth ? connectionId || null : null },
+      });
       onDone();
       window.location.href = `/clients/${client.id}`;
     } catch (e) {
@@ -82,27 +134,55 @@ function AddClient({ onClose, onDone, saEmail }: { onClose: () => void; onDone: 
     }
   };
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm grid place-items-center p-4" onClick={onClose}>
-      <div className="panel w-full max-w-lg p-7 space-y-5" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm grid place-items-center p-4 overflow-y-auto" onClick={onClose}>
+      <div className="panel w-full max-w-lg p-7 space-y-5 my-8" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between">
           <h2 className="text-xl font-semibold">New client</h2>
           <button onClick={onClose} className="muted hover:text-current"><X className="size-5" /></button>
         </div>
-        <Field label="Client name"><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></Field>
-        <Field label="Google Drive footage folder">
-          <div className="relative">
-            <FolderOpen className="size-4 muted absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input className="input !pl-10" value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="https://drive.google.com/drive/folders/…" />
-          </div>
-          {saEmail && (
-            <p className="text-xs muted mt-2">
-              Share this folder with <span className="text-teal-deep dark:text-teal-glow select-all">{saEmail}</span> first.
-            </p>
+        <Field label="Client name"><input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Dr. Nammy Patel" /></Field>
+
+        <div className="space-y-2">
+          <span className="label">Footage folder in Google Drive</span>
+          {conns === null ? (
+            <div className="h-11 rounded-xl skeleton" />
+          ) : useOAuth && !conns.connections.length ? (
+            <div className="panel-2 p-4 space-y-2">
+              <p className="text-sm">Connect the Google account that has the client&apos;s footage. You&apos;ll pick the folder next.</p>
+              <a href={connectHref} className="btn btn-primary">
+                <FolderOpen className="size-4" /> Connect Google Drive
+              </a>
+            </div>
+          ) : useOAuth && !pasteLink ? (
+            <>
+              <DrivePicker
+                connections={conns.connections}
+                connectionId={connectionId}
+                onConnection={setConnectionId}
+                value={picked}
+                onChange={setPicked}
+                connectHref={connectHref}
+              />
+              <button type="button" className="text-xs muted underline" onClick={() => setPasteLink(true)}>Paste a folder link instead</button>
+            </>
+          ) : (
+            <>
+              <div className="relative">
+                <FolderOpen className="size-4 muted absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input className="input !pl-10" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://drive.google.com/drive/folders/…" />
+              </div>
+              {useOAuth ? (
+                <p className="text-xs muted">The link must be a folder the selected Google account can open. <button type="button" className="underline" onClick={() => setPasteLink(false)}>Browse instead</button></p>
+              ) : saEmail ? (
+                <p className="text-xs muted">Share this folder with <span className="text-teal-deep dark:text-teal-glow select-all">{saEmail}</span> first.</p>
+              ) : null}
+            </>
           )}
-        </Field>
-        <Field label="Who's on camera (we'll favour their face)"><input className="input" value={person} onChange={(e) => setPerson(e.target.value)} /></Field>
+        </div>
+
+        <Field label="Who's on camera (we'll favour their face)"><input className="input" value={person} onChange={(e) => setPerson(e.target.value)} placeholder="Dr. Nammy" /></Field>
         <Field label="About the brand (helps the AI write and pick shots)">
-          <textarea className="input min-h-28 text-sm" value={context} onChange={(e) => setContext(e.target.value)} />
+          <textarea className="input min-h-28 text-sm" value={context} onChange={(e) => setContext(e.target.value)} placeholder="Who they are, who they talk to, content pillars, what's off-limits." />
         </Field>
         {error && <p className="text-sm text-rose-400">{error}</p>}
         <div className="flex justify-end gap-2">

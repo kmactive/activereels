@@ -22,7 +22,7 @@ export async function POST(_req: Request, ctx: RouteContext<"/api/clients/[id]/i
       .maybeSingle();
     if (active) return ok({ runId: active.id, alreadyRunning: true });
 
-    const videos = await listVideos(client.drive_folder_id);
+    const videos = await listVideos(client.drive_folder_id, client.google_connection_id);
     if (!videos.length) return fail("No videos found in that folder (or its subfolders).", 400);
 
     for (let i = 0; i < videos.length; i += 500) {
