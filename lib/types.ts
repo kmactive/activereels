@@ -97,15 +97,8 @@ export type TextStyle = {
   animation: "fade-slide" | "fade" | "none";
 };
 
-export const DEFAULT_STYLE: TextStyle = {
-  font: "Inter",
-  size: 6.4,
-  color: "#ffffff",
-  highlight: "#2ef2d6",
-  background: "pill",
-  position: 30,
-  animation: "fade-slide",
-};
+// Lives in edit.ts so the pure helpers can be unit-tested without a bundler.
+export { DEFAULT_STYLE } from "./edit";
 
 export type Draft = {
   id: string;
