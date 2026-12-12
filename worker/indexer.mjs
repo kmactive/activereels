@@ -96,14 +96,14 @@ async function probe(fileId) {
   const token = await driveToken();
   const out = await run(ffprobe.path, [
     "-v", "error", ...httpIn(token, { probe: true }),
-    "-show_entries", "format=duration:stream=codec_type,width,height,r_frame_rate:stream_side_data=rotation",
+    "-show_entries", "format=duration:stream=codec_type,width,height,r_frame_rate:stream_tags=rotate:stream_side_data_list",
     "-of", "json", driveUrl(fileId),
   ], { timeoutMs: 5 * 60 * 1000 });
   const j = JSON.parse(out);
   const v = (j.streams || []).find((s) => s.codec_type === "video") || {};
   const [n, d] = String(v.r_frame_rate || "0/1").split("/").map(Number);
   let w = v.width, h = v.height;
-  const rot = Math.abs(Number(v.side_data_list?.[0]?.rotation || 0));
+  const rot = Math.abs(Number(v.side_data_list?.find((d) => d.rotation != null)?.rotation ?? v.tags?.rotate ?? 0)) % 360;
   if (rot === 90 || rot === 270) [w, h] = [h, w];
   return { duration: Number(j.format?.duration || 0), width: w, height: h, fps: d ? n / d : null };
 }
