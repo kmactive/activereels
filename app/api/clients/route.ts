@@ -27,15 +27,17 @@ export async function POST(req: Request) {
     const body = await req.json();
     const name = String(body.name || "").trim();
     const folderId = parseFolderId(String(body.folder || ""));
+    const connectionId = body.connection_id ? String(body.connection_id) : null;
     if (!name) return fail("Give the client a name.", 400);
-    if (!folderId) return fail("That doesn't look like a Google Drive folder link.", 400);
-    await getFolder(folderId); // confirms the service account can see it
+    if (!folderId) return fail("Pick the client's footage folder.", 400);
+    await getFolder(folderId, connectionId); // confirms the connected account (or service account) can see it
     const { data, error } = await db()
       .from("clients")
       .insert({
         name,
         drive_folder_id: folderId,
         drive_folder_url: `https://drive.google.com/drive/folders/${folderId}`,
+        google_connection_id: connectionId,
         person_name: String(body.person_name || "").trim() || null,
         context: String(body.context || "").trim() || null,
       })

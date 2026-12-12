@@ -10,6 +10,13 @@ export const env = {
   supabaseServiceKey: () => req("SUPABASE_SERVICE_ROLE_KEY"),
   geminiKey: () => req("GEMINI_API_KEY"),
   serviceAccountJson: () => req("GOOGLE_SERVICE_ACCOUNT_JSON"),
+  hasServiceAccount: () => !!process.env.GOOGLE_SERVICE_ACCOUNT_JSON,
+  googleClientId: () => req("GOOGLE_CLIENT_ID"),
+  googleClientSecret: () => req("GOOGLE_CLIENT_SECRET"),
+  hasGoogleOAuth: () => !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
+  /** Fixed public address used for the Google sign-in redirect, e.g. https://activereels.vercel.app */
+  appUrl: () =>
+    (process.env.APP_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "")).replace(/\/$/, ""),
   appPassword: () => req("APP_PASSWORD"),
   geminiModel: () => process.env.GEMINI_MODEL || "gemini-3.8-flash",
   embedModel: () => process.env.GEMINI_EMBED_MODEL || "gemini-embedding-001",
@@ -20,11 +27,11 @@ export const env = {
 };
 
 export function missingEnv(): string[] {
-  return [
-    "NEXT_PUBLIC_SUPABASE_URL",
-    "SUPABASE_SERVICE_ROLE_KEY",
-    "GEMINI_API_KEY",
-    "GOOGLE_SERVICE_ACCOUNT_JSON",
-    "APP_PASSWORD",
-  ].filter((k) => !process.env[k]);
+  const missing = ["NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "GEMINI_API_KEY", "APP_PASSWORD"].filter((k) => !process.env[k]);
+  // Drive access: either "Connect Google Drive" (OAuth, preferred) or the older shared service account.
+  if (!env.hasGoogleOAuth() && !env.hasServiceAccount()) {
+    if (!process.env.GOOGLE_CLIENT_ID) missing.push("GOOGLE_CLIENT_ID");
+    if (!process.env.GOOGLE_CLIENT_SECRET) missing.push("GOOGLE_CLIENT_SECRET");
+  }
+  return missing;
 }

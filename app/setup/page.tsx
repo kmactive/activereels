@@ -4,11 +4,11 @@ import { CheckCircle2, CircleDashed } from "lucide-react";
 import { Logo } from "@/components/TopBar";
 
 export default function Setup() {
-  const [h, setH] = useState<{ ok: boolean; missing: string[]; serviceAccountEmail: string | null } | null>(null);
+  const [h, setH] = useState<{ ok: boolean; missing: string[]; serviceAccountEmail: string | null; appUrl: string | null } | null>(null);
   useEffect(() => {
     fetch("/api/health").then((r) => r.json()).then(setH);
   }, []);
-  const all = ["NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "GEMINI_API_KEY", "GOOGLE_SERVICE_ACCOUNT_JSON", "APP_PASSWORD"];
+  const all = ["NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "GEMINI_API_KEY", "APP_PASSWORD", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"];
   return (
     <div className="max-w-xl mx-auto py-16 space-y-6">
       <Logo />
@@ -28,6 +28,10 @@ export default function Setup() {
             );
           })}
         </ul>
+        <p className="text-xs muted">
+          For &quot;Connect Google Drive&quot;, add this redirect address to your Google OAuth client:{" "}
+          <code className="select-all">{(h?.appUrl || "https://YOUR-APP-ADDRESS") + "/api/google/callback"}</code>
+        </p>
         {h?.ok && <a className="btn btn-primary" href="/login">Continue to sign in</a>}
       </div>
     </div>

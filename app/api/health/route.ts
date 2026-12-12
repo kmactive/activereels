@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { missingEnv } from "@/lib/env";
+import { env, missingEnv } from "@/lib/env";
 
 // Says which settings are missing (names only, never values).
 export async function GET() {
@@ -11,5 +11,5 @@ export async function GET() {
   } catch {
     missing.push("GOOGLE_SERVICE_ACCOUNT_JSON (could not be read: paste the whole JSON file)");
   }
-  return NextResponse.json({ ok: missing.length === 0, missing, serviceAccountEmail });
+  return NextResponse.json({ ok: missing.length === 0, missing, serviceAccountEmail, driveConnect: env.hasGoogleOAuth(), appUrl: env.appUrl() || null });
 }
