@@ -3,6 +3,9 @@
 // let Gemini watch the proxy and log timestamped moments → embed → save. Progress lives in Postgres,
 // so a closed browser or a crashed sandbox just means the next worker picks up where this one stopped.
 import { spawn } from "node:child_process";
+import { createWriteStream } from "node:fs";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -86,38 +89,47 @@ function run(bin, args, { timeoutMs = 60 * 60 * 1000 } = {}) {
 }
 
 const driveUrl = (id) => E.DRIVE_URL_OVERRIDE ? E.DRIVE_URL_OVERRIDE.replace("{id}", id) : `https://www.googleapis.com/drive/v3/files/${id}?alt=media&supportsAllDrives=true`;
-// ffmpeg 7 understands reconnect_on_network_error; the bundled ffprobe (4.0) doesn't, so probes leave it out.
-const httpIn = (token, { probe = false } = {}) => [
-  "-headers", `Authorization: Bearer ${token}\r\n`,
-  "-reconnect", "1", ...(probe ? [] : ["-reconnect_on_network_error", "1"]), "-reconnect_delay_max", "10",
-];
 
-async function probe(fileId) {
-  const token = await driveToken();
+// Download the original with Node (reliable DNS/TLS), then run ffmpeg/ffprobe on the local file.
+// The bundled static ffprobe crashed when reading Drive URLs directly.
+async function download(fileId, outPath) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const token = await driveToken();
+      const res = await fetch(driveUrl(fileId), { headers: { authorization: `Bearer ${token}` } });
+      if (!res.ok || !res.body) throw new Error(`Drive download ${res.status}: ${(await res.text().catch(() => "")).slice(0, 200)}`);
+      await pipeline(Readable.fromWeb(res.body), createWriteStream(outPath));
+      return;
+    } catch (e) {
+      if (attempt >= 3) throw e;
+      await new Promise((r) => setTimeout(r, 2000 * attempt));
+    }
+  }
+}
+
+async function probe(src) {
   const out = await run(ffprobe.path, [
-    "-v", "error", ...httpIn(token, { probe: true }),
+    "-v", "error",
     "-show_entries", "format=duration:stream=codec_type,width,height,r_frame_rate:stream_tags=rotate:stream_side_data_list",
-    "-of", "json", driveUrl(fileId),
+    "-of", "json", src,
   ], { timeoutMs: 5 * 60 * 1000 });
   const j = JSON.parse(out);
   const v = (j.streams || []).find((s) => s.codec_type === "video") || {};
   const [n, d] = String(v.r_frame_rate || "0/1").split("/").map(Number);
   let w = v.width, h = v.height;
-  const rot = Math.abs(Number(v.side_data_list?.find((d) => d.rotation != null)?.rotation ?? v.tags?.rotate ?? 0)) % 360;
+  const rot = Math.abs(Number(v.side_data_list?.find((x) => x.rotation != null)?.rotation ?? v.tags?.rotate ?? 0)) % 360;
   if (rot === 90 || rot === 270) [w, h] = [h, w];
   return { duration: Number(j.format?.duration || 0), width: w, height: h, fps: d ? n / d : null };
 }
 
-async function makeProxy(fileId, duration, outPath) {
+async function makeProxy(src, duration, outPath) {
   // Bitrate sized so even long takes stay under the storage per-file limit.
   const audioK = 32;
   const budgetK = Math.floor((MAX_PROXY_BYTES * 8) / Math.max(duration, 1) / 1000) - audioK - 20;
   const videoK = Math.max(120, Math.min(900, budgetK));
-  const token = await driveToken();
   await run(ffmpegPath, [
     "-hide_banner", "-loglevel", "error", "-y",
-    ...httpIn(token),
-    "-i", driveUrl(fileId),
+    "-i", src,
     "-map", "0:v:0", "-map", "0:a:0?",
     "-vf", "scale='if(gt(iw,ih),-2,480)':'if(gt(iw,ih),480,-2)',fps=24,format=yuv420p",
     "-c:v", "libx264", "-preset", "veryfast", "-b:v", `${videoK}k`, "-maxrate", `${videoK * 1.5}k`, "-bufsize", `${videoK * 2}k`,
@@ -296,10 +308,13 @@ async function processClip(clip) {
   const t0 = Date.now();
   try {
     log(`▶ ${clip.folder_path}/${clip.name}`);
-    const meta = await probe(clip.drive_file_id);
+    const src = path.join(dir, "original" + (path.extname(clip.name) || ".mp4"));
+    await download(clip.drive_file_id, src);
+    const meta = await probe(src);
     if (!meta.duration) throw new Error("Could not read the video's length");
     const proxy = path.join(dir, "proxy.mp4");
-    await makeProxy(clip.drive_file_id, meta.duration, proxy);
+    await makeProxy(src, meta.duration, proxy);
+    await fs.rm(src, { force: true }); // free disk space as soon as the proxy exists
     const base = `${clip.client_id}/${clip.id}`;
     const thumb = path.join(dir, "thumb.jpg");
     await frame(proxy, Math.min(meta.duration * 0.3, meta.duration - 0.5), thumb, 480);
