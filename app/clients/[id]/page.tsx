@@ -6,7 +6,7 @@ import { ArrowLeft, Clapperboard, Film, Search, Sparkles, X } from "lucide-react
 import { api, fmtTime } from "@/lib/api";
 import { IndexCard } from "@/components/IndexCard";
 import { MomentCard, MomentModal } from "@/components/MomentCard";
-import type { Brief, Client, Clip, IndexRun, Moment } from "@/lib/types";
+import type { Brief, Client, ClipQuota, Clip, IndexRun, Moment } from "@/lib/types";
 
 const SUGGESTIONS = ["smiling at patient", "tongue scraper close-up", "talking to camera", "hands with dental tools", "calm office interior", "laughing"];
 
@@ -15,6 +15,7 @@ export default function ClientPage() {
   const [client, setClient] = useState<Client | null>(null);
   const [run, setRun] = useState<IndexRun | null>(null);
   const [totalCost, setTotalCost] = useState(0);
+  const [quota, setQuota] = useState<ClipQuota | null>(null);
   const [clips, setClips] = useState<Clip[] | null>(null);
   const [briefs, setBriefs] = useState<(Brief & { drafts: { id: string }[] })[]>([]);
   const [q, setQ] = useState("");
@@ -25,10 +26,11 @@ export default function ClientPage() {
   const [folder, setFolder] = useState<string>("All");
 
   const loadClient = useCallback(() => {
-    api<{ client: Client; run: IndexRun | null; totalCost: number }>(`/api/clients/${id}`).then((d) => {
+    api<{ client: Client; run: IndexRun | null; totalCost: number; quota: ClipQuota }>(`/api/clients/${id}`).then((d) => {
       setClient(d.client);
       setRun(d.run);
       setTotalCost(d.totalCost);
+      setQuota(d.quota);
     });
   }, [id]);
   const loadClips = useCallback(() => {
@@ -74,7 +76,7 @@ export default function ClientPage() {
         </Link>
       </section>
 
-      <IndexCard key={run?.id ?? "none"} clientId={id} clientName={client.person_name || client.name} initial={run} totalCost={totalCost} onProgress={() => { loadClips(); loadClient(); }} />
+      <IndexCard key={run?.id ?? "none"} clientId={id} clientName={client.person_name || client.name} initial={run} totalCost={totalCost} quota={quota} onProgress={() => { loadClips(); loadClient(); }} />
 
       {briefs.length > 0 && (
         <section className="space-y-3">

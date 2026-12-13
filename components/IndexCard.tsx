@@ -2,10 +2,10 @@
 import { useEffect, useState } from "react";
 import { Loader2, Play, RefreshCw, Square, CheckCircle2, AlertTriangle } from "lucide-react";
 import { api } from "@/lib/api";
-import type { IndexRun } from "@/lib/types";
+import type { ClipQuota, IndexRun } from "@/lib/types";
 
-export function IndexCard({ clientId, clientName, initial, totalCost, onProgress }: {
-  clientId: string; clientName: string; initial: IndexRun | null; totalCost: number; onProgress: () => void;
+export function IndexCard({ clientId, clientName, initial, totalCost, quota, onProgress }: {
+  clientId: string; clientName: string; initial: IndexRun | null; totalCost: number; quota: ClipQuota | null; onProgress: () => void;
 }) {
   const [run, setRun] = useState<IndexRun | null>(initial);
   const [busy, setBusy] = useState(false);
@@ -77,13 +77,19 @@ export function IndexCard({ clientId, clientName, initial, totalCost, onProgress
               {run && `Indexed ${run.done_clips} clips${run.failed_clips ? ` · ${run.failed_clips} couldn't be read` : ""} · est. cost $${cost.toFixed(2)} this run · $${totalCost.toFixed(2)} all-time`}
             </p>
             {run?.message && <p className="text-xs muted mt-1">{run.message}</p>}
+            {quota && quota.limit > 0 && (
+              <p className="text-xs muted mt-1">
+                {Math.min(quota.used, quota.limit)} of {quota.limit} clips used this month (all clients). Resets{" "}
+                {new Date(quota.resetsAt).toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" })}.
+              </p>
+            )}
           </div>
         </div>
         <div className="flex gap-2">
           {active ? (
             <button className="btn btn-ghost" onClick={stop} disabled={busy}><Square className="size-4" /> Pause</button>
           ) : (
-            <button className="btn btn-primary" onClick={start} disabled={busy}>
+            <button className="btn btn-primary" onClick={start} disabled={busy || quota?.remaining === 0}>
               {busy ? <Loader2 className="size-4 animate-spin" /> : run ? <RefreshCw className="size-4" /> : <Play className="size-4" />}
               {busy ? "Scanning Drive…" : run ? (run.status === "done" ? "Check for new clips" : "Resume indexing") : "Start indexing"}
             </button>
