@@ -6,7 +6,7 @@ import { ArrowLeft, Loader2, Minus, Music2, Plus, Sparkles, Wand2 } from "lucide
 import { api } from "@/lib/api";
 import type { Client } from "@/lib/types";
 
-const PILLARS = ["Mouth-Body", "Biological Dentistry", "Sustainability", "Prevention", "Sleep and Jaw", "Lifestyle"];
+const FALLBACK_PILLARS = ["Mouth-Body", "Biological Dentistry", "Sustainability", "Prevention", "Sleep and Jaw", "Lifestyle"];
 type Idea = { hook: string; lines: string[]; pillar: string };
 
 const STEPS = ["Reading your brief", "Imagining each shot", "Searching the library", "Timing shots to text", "Building 3 drafts"];
@@ -26,9 +26,19 @@ export default function NewVideo() {
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState(0);
   const [error, setError] = useState("");
+  const [PILLARS, setPillars] = useState<string[]>(FALLBACK_PILLARS);
 
   useEffect(() => {
     api<{ client: Client }>(`/api/clients/${id}`).then((d) => setClient(d.client));
+    // The client's own pillars and usual length, from the Brand Brain.
+    api<{ profile: { pillars?: { name: string }[]; editing?: { default_length_s?: number } } }>(`/api/clients/${id}/brain`)
+      .then((d) => {
+        const names = (d.profile.pillars ?? []).map((p) => p.name).filter(Boolean);
+        if (names.length) setPillars(names);
+        const len = d.profile.editing?.default_length_s;
+        if (len && [15, 30, 45].includes(len)) setLength(len);
+      })
+      .catch(() => {});
   }, [id]);
   useEffect(() => {
     if (!busy) return;

@@ -56,18 +56,55 @@ export type Moment = {
   clip_name?: string;
 };
 
-export type TextItem = { id: string; text: string; start: number; end: number; highlight: string[] };
+export type TextAnimation = "fade-slide" | "fade" | "pop" | "typewriter" | "word" | "none";
+export type TextBackground = "pill" | "shadow" | "box" | "outline" | "none";
 
+export type TextStyle = {
+  font: string;
+  size: number; // roughly % of frame width per line height unit (4–14)
+  weight: number; // 400–900
+  color: string;
+  highlight: string;
+  background: TextBackground;
+  bgColor: string;
+  bgOpacity: number; // 0–1
+  position: number; // % from top (centre of the text box)
+  x: number; // % from left (centre of the text box)
+  align: "left" | "center" | "right";
+  animation: TextAnimation;
+  case: "none" | "upper";
+};
+
+export type TextItem = {
+  id: string;
+  text: string;
+  start: number;
+  end: number;
+  highlight: string[];
+  style?: Partial<TextStyle>; // overrides the timeline's default style for this caption
+};
+
+export type Transition = { type: "cut" | "fade" | "dissolve" | "zoom" | "slide-left" | "slide-up" | "flash" | "blur"; dur: number };
+export type Motion = "none" | "zoom-in" | "zoom-out" | "pan-left" | "pan-right";
+export type ColorAdjust = { brightness: number; contrast: number; saturation: number; warmth: number }; // −100…100
+
+/** One clip on the main (magnetic) video track. Timeline position is derived from order, in/out and speed. */
 export type Shot = {
   id: string;
-  moment_id: string;
+  moment_id: string | null; // null when picked straight from a library clip
   clip_id: string;
   clip_name: string;
   drive_file_id: string;
   in_s: number; // position inside the source clip
   out_s: number;
-  start: number; // position on the timeline
+  start: number; // position on the timeline (derived)
   end: number;
+  speed: number; // 0.25–4
+  volume: number; // 0–1 original clip sound
+  crop: { scale: number; x: number; y: number }; // zoom 1–3, focus point 0–100 %
+  motion: Motion;
+  color: ColorAdjust;
+  transition: Transition; // how this clip enters
   description: string;
   framing: string | null;
   shows_person: boolean;
@@ -78,23 +115,31 @@ export type Shot = {
   proxy_url?: string | null;
 };
 
+/** A music / sound item on the audio track. */
+export type AudioItem = {
+  id: string;
+  audio_id: string;
+  name: string;
+  storage_path: string;
+  start: number; // timeline position
+  in_s: number; // position in the track
+  out_s: number;
+  volume: number; // 0–1
+  fade_in: number;
+  fade_out: number;
+  url?: string | null;
+};
+
 export type Timeline = {
+  version: 2;
   duration: number;
   aspect: "9:16";
   music: boolean;
   texts: TextItem[];
   shots: Shot[];
-  style: TextStyle;
-};
-
-export type TextStyle = {
-  font: string;
-  size: number; // % of frame width
-  color: string;
-  highlight: string;
-  background: "shadow" | "pill";
-  position: number; // % from top
-  animation: "fade-slide" | "fade" | "none";
+  audio: AudioItem[];
+  style: TextStyle; // default caption style
+  bg: string;
 };
 
 // Lives in edit.ts so the pure helpers can be unit-tested without a bundler.
@@ -107,6 +152,7 @@ export type Draft = {
   label: string | null;
   timeline: Timeline;
   status: "draft" | "exported";
+  review_status?: "new" | "approved" | "needs_changes";
   created_at: string;
 };
 

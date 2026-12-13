@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, Clapperboard, Film, Search, Sparkles, X } from "lucide-react";
+import { ArrowLeft, Brain, Clapperboard, Film, Search, Sparkles, Wand2, X } from "lucide-react";
 import { api, fmtTime } from "@/lib/api";
 import { IndexCard } from "@/components/IndexCard";
 import { MomentCard, MomentModal } from "@/components/MomentCard";
@@ -23,6 +23,7 @@ export default function ClientPage() {
   const [open, setOpen] = useState<Moment | null>(null);
   const [clipOpen, setClipOpen] = useState<Clip | null>(null);
   const [folder, setFolder] = useState<string>("All");
+  const [brain, setBrain] = useState<number | null>(null);
 
   const loadClient = useCallback(() => {
     api<{ client: Client; run: IndexRun | null; totalCost: number }>(`/api/clients/${id}`).then((d) => {
@@ -38,6 +39,7 @@ export default function ClientPage() {
     loadClient();
     loadClips();
     api<{ briefs: (Brief & { drafts: { id: string }[] })[] }>(`/api/clients/${id}/briefs`).then((d) => setBriefs(d.briefs)).catch(() => {});
+    api<{ completeness: number }>(`/api/clients/${id}/brain`).then((d) => setBrain(d.completeness)).catch(() => {});
   }, [loadClient, loadClips, id]);
 
   const search = async (term: string) => {
@@ -69,10 +71,27 @@ export default function ClientPage() {
           <h1 className="text-4xl font-semibold tracking-tight mt-2">{client.name}</h1>
           <p className="muted mt-2 text-sm">{clips?.length ?? "…"} clips · {indexed} indexed</p>
         </div>
-        <Link href={`/clients/${id}/new`} className={`btn btn-primary ${indexed ? "" : "pointer-events-none opacity-40"}`}>
-          <Sparkles className="size-4" /> New video
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link href={`/clients/${id}/brain`} className="btn btn-ghost"><Brain className="size-4" /> Brand Brain{brain != null ? ` · ${brain}%` : ""}</Link>
+          <Link href={`/clients/${id}/new`} className={`btn btn-ghost ${indexed ? "" : "pointer-events-none opacity-40"}`}>
+            <Sparkles className="size-4" /> Write my own
+          </Link>
+          <Link href={`/clients/${id}/autopilot`} className={`btn btn-primary ${indexed ? "" : "pointer-events-none opacity-40"}`}>
+            <Wand2 className="size-4" /> Make Reels for me
+          </Link>
+        </div>
       </section>
+
+      {brain != null && brain < 40 && (
+        <Link href={`/clients/${id}/brain`} className="panel p-5 flex items-center gap-4 hover:shadow-glow transition-all">
+          <div className="size-11 rounded-2xl bg-teal-glow/15 grid place-items-center shrink-0"><Brain className="size-5 text-teal-glow" /></div>
+          <div className="flex-1">
+            <p className="font-medium">Teach ActiveDesign {client.person_name || client.name}&apos;s strategy</p>
+            <p className="text-sm muted">A short chat plus any screenshots, links or strategy PDFs. After that, Reels are planned and edited for you.</p>
+          </div>
+          <span className="btn btn-primary">Start onboarding</span>
+        </Link>
+      )}
 
       <IndexCard key={run?.id ?? "none"} clientId={id} clientName={client.person_name || client.name} initial={run} totalCost={totalCost} onProgress={() => { loadClips(); loadClient(); }} />
 

@@ -1,6 +1,7 @@
 import { db } from "@/lib/supabase";
 import { assembleDrafts } from "@/lib/assemble";
 import { fail, ok } from "@/lib/http";
+import { loadProfile } from "@/lib/brain";
 
 export const maxDuration = 120;
 
@@ -36,7 +37,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/clients/[id]/br
     const { count } = await db().from("moments").select("id", { count: "exact", head: true }).eq("client_id", id);
     if (!count) return fail("This client's library is empty. Index their footage first.", 400);
 
-    const drafts = await assembleDrafts(client, { hook, lines, length_s, music });
+    const drafts = await assembleDrafts(client, { hook, lines, length_s, music }, await loadProfile(id));
     const { data: brief, error: bErr } = await db()
       .from("briefs")
       .insert({ client_id: id, hook, lines, length_s, music, aspect: "9:16", pillar: body.pillar || null })

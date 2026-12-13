@@ -2,7 +2,9 @@ import "server-only";
 import { db } from "./supabase";
 import { embed, generateJSON, toPgVector } from "./gemini";
 import { allocateSegments, splitSegment, MIN_SHOT } from "./timing";
-import { DEFAULT_STYLE, type Client, type Shot, type TextItem, type Timeline } from "./types";
+import { brandContext, shotRange, type BrandProfile } from "./brand";
+import { COLOR_PRESETS, DEFAULT_STYLE, FONTS, NEUTRAL_COLOR, normalize } from "./edit";
+import type { Client, ColorAdjust, Shot, TextItem, TextStyle, Timeline, Transition } from "./types";
 
 type Candidate = {
   id: string;
@@ -50,14 +52,20 @@ const PLAN_SCHEMA = {
 };
 
 /** Ask Gemini what each line should *look* like, three ways, and which words to highlight. */
-async function planShots(client: Client, texts: string[]): Promise<Plan> {
-  const who = client.person_name || "the main person";
+async function planShots(client: Client, texts: string[], profile: BrandProfile): Promise<Plan> {
+  const who = client.person_name || profile.brand?.person || "the main person";
+  const ed = profile.editing ?? {};
+  const prefs = [
+    ed.first_shot && `Opening shot preference: ${ed.first_shot}.`,
+    ed.prefer_framing?.length && `They like: ${ed.prefer_framing.join(", ")}.`,
+    ed.avoid?.length && `Never pick: ${ed.avoid.join(", ")}.`,
+  ].filter(Boolean).join(" ");
   return generateJSON<Plan>({
     kind: "plan_shots",
     clientId: client.id,
     temperature: 0.5,
     schema: PLAN_SCHEMA,
-    system: `You are a senior short-form video editor choosing B-roll from a client's footage library. Client: ${client.name}. ${client.context || ""}`,
+    system: `You are a senior short-form video editor choosing B-roll from a client's footage library. Client: ${client.name}.\n${brandContext(profile, client.context)}`,
     prompt: `On-screen text for an Instagram Reel, one entry per beat:
 ${texts.map((t, i) => `${i + 1}. ${i === 0 ? "(HOOK) " : ""}${t}`).join("\n")}
 
@@ -67,7 +75,8 @@ For EACH beat (same order, same count: ${texts.length}), write three short visua
 - detail: a close-up / hands / object / texture shot that fits the line
 Describe only what a camera would see (people, actions, objects, setting, light), 6–16 words each.
 Also pick 1–2 key words from that beat's text to highlight in the brand colour (copy them exactly as written).
-The first beat is the hook: favour ${who}'s face so viewers trust who's talking.`,
+The first beat is the hook: ${ed.first_shot ? `follow their opening preference (${ed.first_shot})` : `favour ${who}'s face so viewers trust who's talking`}.
+${prefs}`,
   });
 }
 
@@ -94,10 +103,44 @@ async function search(clientId: string, vector: number[], exclude: string[]): Pr
   return (data ?? []).map((r: Candidate) => ({ ...r, start_s: Number(r.start_s), end_s: Number(r.end_s), score: r.score == null ? null : Number(r.score) }));
 }
 
-export async function assembleDrafts(client: Client, brief: { hook: string; lines: string[]; length_s: number; music: boolean }) {
+/** The client's text style from their strategy, on top of the house default. */
+export function styleFromProfile(p: BrandProfile): TextStyle {
+  const t = p.text_style ?? {};
+  const hex = (x?: string) => (x && /^#[0-9a-f]{6}$/i.test(x) ? x : undefined);
+  const anims: TextStyle["animation"][] = ["fade-slide", "fade", "pop", "typewriter", "word", "none"];
+  return {
+    ...DEFAULT_STYLE,
+    ...(t.font && (FONTS as readonly string[]).includes(t.font) ? { font: t.font } : {}),
+    ...(t.case ? { case: t.case } : {}),
+    ...(hex(t.color) ? { color: hex(t.color)! } : {}),
+    ...(hex(t.highlight) ? { highlight: hex(t.highlight)! } : {}),
+    ...(t.background ? { background: t.background } : {}),
+    ...(typeof t.position === "number" ? { position: Math.min(85, Math.max(10, t.position)) } : {}),
+    ...(anims.includes(t.animation as TextStyle["animation"]) ? { animation: t.animation as TextStyle["animation"] } : {}),
+  };
+}
+
+/** Colour grade + transition the strategy asks for (by keyword). */
+export function lookFromProfile(p: BrandProfile): { color: ColorAdjust; transition: Transition } {
+  const look = (p.editing?.color_look ?? "").toLowerCase();
+  const preset =
+    /warm|golden|cozy/.test(look) ? "Warm glow" : /bright|clean|airy|white/.test(look) ? "Clean bright" : /soft|calm|muted|pastel/.test(look) ? "Soft calm" : /crisp|punch|vibrant|bold/.test(look) ? "Crisp" : /cool|blue/.test(look) ? "Cool" : /mono|black and white|b&w/.test(look) ? "Mono" : "Natural";
+  const tr = (p.editing?.transitions ?? "").toLowerCase();
+  const transition: Transition = /dissolve|cross/.test(tr) ? { type: "dissolve", dur: 0.4 } : /fade|smooth|soft/.test(tr) ? { type: "fade", dur: 0.3 } : /zoom/.test(tr) ? { type: "zoom", dur: 0.3 } : /flash/.test(tr) ? { type: "flash", dur: 0.2 } : { type: "cut", dur: 0 };
+  return { color: { ...(COLOR_PRESETS.find((x) => x.name === preset)?.color ?? NEUTRAL_COLOR) }, transition };
+}
+
+const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 3);
+
+export async function assembleDrafts(client: Client, brief: { hook: string; lines: string[]; length_s: number; music: boolean }, profile: BrandProfile = {}) {
   const texts = [brief.hook, ...brief.lines].map((t) => t.trim()).filter(Boolean);
-  const segDur = allocateSegments(texts, brief.length_s);
-  const plan = await planShots(client, texts);
+  const range = shotRange(profile);
+  const segDur = allocateSegments(texts, brief.length_s, Math.min(MIN_SHOT, range.min + 0.5));
+  const plan = await planShots(client, texts, profile);
+  const look = lookFromProfile(profile);
+  const style = styleFromProfile(profile);
+  const prefer = (profile.editing?.prefer_framing ?? []).flatMap(words);
+  const avoid = (profile.editing?.avoid ?? []).flatMap(words);
   const segs = texts.map((t, i) => plan.segments[i] ?? { literal: t, person: t, detail: t, highlight: [] });
 
   const queries = segs.flatMap((s) => [s.literal, s.person, s.detail]);
@@ -135,7 +178,7 @@ export async function assembleDrafts(client: Client, brief: { hook: string; line
           if (!pool.has(c.id)) pool.set(c.id, { ...c, lensBonus: order === 0 ? 0.04 : 0 });
         }
       });
-      for (const shotDur of splitSegment(segDur[si])) {
+      for (const shotDur of splitSegment(segDur[si], range.max)) {
         const isFirst = shots.length === 0;
         const prev = shots[shots.length - 1];
         const taken = usedByPosition.get(pos) ?? new Set<string>();
@@ -152,6 +195,10 @@ export async function assembleDrafts(client: Client, brief: { hook: string; line
           if (variant.lens === "detail" && c.framing === "close-up") { s += 0.07; why.push("close-up"); }
           if (prev && prev.clip_id === c.clip_id) s -= 0.08; // avoid back-to-back from the same take
           if (taken.has(c.id)) s -= 0.06; // keep the three drafts different
+          // The client's own taste, from the Brand Brain.
+          const desc = `${c.description} ${c.framing ?? ""} ${(c.tags ?? []).join(" ")}`.toLowerCase();
+          if (prefer.some((w) => desc.includes(w))) { s += 0.04; why.push("matches their style"); }
+          if (avoid.some((w) => desc.includes(w))) s -= 0.2;
           if (!best || s > best.s) best = { c, s, why: why.join(" · ") };
         }
         if (best) {
@@ -164,6 +211,12 @@ export async function assembleDrafts(client: Client, brief: { hook: string; line
           const inS = len > dur ? c.start_s + (len - dur) / 2 : c.start_s; // centre the action
           const clip = clipMap.get(c.clip_id);
           shots.push({
+            speed: 1,
+            volume: 0,
+            crop: { scale: 1, x: 50, y: 50 },
+            motion: "none",
+            color: { ...look.color },
+            transition: shots.length ? look.transition : { type: "cut", dur: 0 },
             id: `s${pos}`,
             moment_id: c.id,
             clip_id: c.clip_id,
@@ -185,14 +238,15 @@ export async function assembleDrafts(client: Client, brief: { hook: string; line
         pos++;
       }
     });
-    const timeline: Timeline = {
+    const timeline: Timeline = normalize({
       duration: brief.length_s,
       aspect: "9:16",
       music: brief.music,
       texts: textItems,
       shots,
-      style: DEFAULT_STYLE,
-    };
+      audio: [],
+      style,
+    });
     return { variant: variant.key, label: variant.label, timeline };
   });
 

@@ -3,10 +3,10 @@ export const MIN_SHOT = 2.5;
 export const MAX_SHOT = 5;
 
 /** Share `total` seconds across text lines by reading time, each at least MIN_SHOT. */
-export function allocateSegments(texts: string[], total: number): number[] {
+export function allocateSegments(texts: string[], total: number, minShot = MIN_SHOT): number[] {
   const n = texts.length;
   if (!n) return [];
-  const floor = Math.min(MIN_SHOT, total / n);
+  const floor = Math.min(minShot, total / n);
   const weights = texts.map((t) => 1.2 + t.trim().split(/\s+/).filter(Boolean).length * 0.38);
   const sumW = weights.reduce((a, b) => a + b, 0);
   let d = weights.map((w) => (w / sumW) * total);
@@ -22,9 +22,9 @@ export function allocateSegments(texts: string[], total: number): number[] {
   return roundToTotal(d, total);
 }
 
-/** Split a segment into shots of MIN_SHOT..MAX_SHOT seconds. */
-export function splitSegment(duration: number): number[] {
-  const count = Math.max(1, Math.ceil(duration / MAX_SHOT - 1e-6));
+/** Split a segment into shots no longer than maxShot seconds (the client's pace). */
+export function splitSegment(duration: number, maxShot = MAX_SHOT): number[] {
+  const count = Math.max(1, Math.ceil(duration / maxShot - 1e-6));
   const each = duration / count;
   return roundToTotal(Array(count).fill(each), duration);
 }

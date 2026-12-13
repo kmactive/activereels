@@ -64,3 +64,8 @@ body {
 .text-in-fade-slide { animation: textIn .45s cubic-bezier(.2,.8,.2,1) both; }
 .text-in-fade { animation: fadeIn .45s ease both; }
 .skeleton { background: linear-gradient(90deg, var(--panel-2) 0, var(--panel) 50%, var(--panel-2) 100%); background-size: 800px 100%; animation: shimmer 1.4s infinite linear; }
+
+/* Caption animations (editor + preview) */
+@keyframes textPop { 0% { opacity: 0; transform: scale(.6); } 70% { opacity: 1; transform: scale(1.08); } 100% { transform: scale(1); } }
+.text-in-pop { animation: textPop .42s cubic-bezier(.2,.8,.2,1) both; }
+.reel-canvas { container-type: inline-size; }
