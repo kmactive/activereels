@@ -3,6 +3,7 @@ import { db } from "@/lib/supabase";
 import { listVideos } from "@/lib/google";
 import { launchIndexer, stopSandbox } from "@/lib/sandbox";
 import { fail, ok } from "@/lib/http";
+import { clipQuota, limitMessage } from "@/lib/quota";
 
 export const maxDuration = 300;
 
@@ -21,6 +22,9 @@ export async function POST(_req: Request, ctx: RouteContext<"/api/clients/[id]/i
       .limit(1)
       .maybeSingle();
     if (active) return ok({ runId: active.id, alreadyRunning: true });
+
+    const quota = await clipQuota();
+    if (quota.remaining === 0) return fail(limitMessage(quota), 429);
 
     const videos = await listVideos(client.drive_folder_id, client.google_connection_id);
     if (!videos.length) return fail("No videos found in that folder (or its subfolders).", 400);

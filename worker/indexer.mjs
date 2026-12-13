@@ -23,6 +23,8 @@ const PRICE_IN = Number(E.GEMINI_PRICE_INPUT_PER_M || 0.5);
 const PRICE_OUT = Number(E.GEMINI_PRICE_OUTPUT_PER_M || 3);
 const PRICE_EMBED = Number(E.GEMINI_PRICE_EMBED_PER_M || 0.15);
 const CONCURRENCY = Number(E.INDEX_CONCURRENCY || 2);
+const MONTHLY_LIMIT = Number(E.INDEX_MONTHLY_CLIP_LIMIT || 0); // 0 = no cap
+const MONTH_START = E.INDEX_MONTH_START || new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1)).toISOString();
 const GEM = "https://generativelanguage.googleapis.com";
 const BUCKET = "media";
 const MAX_PROXY_BYTES = 45 * 1024 * 1024; // stays under Supabase's 50 MB per-file limit
@@ -374,6 +376,15 @@ async function loop(n) {
   for (;;) {
     const { data: run } = await sb.from("index_runs").select("status").eq("id", RUN_ID).single();
     if (run?.status === "stopped") return log(`worker ${n}: run stopped`);
+    if (MONTHLY_LIMIT > 0) {
+      // One "describe_clip" call per clip watched, across all clients, this calendar month.
+      const { count } = await sb.from("ai_calls").select("id", { count: "exact", head: true })
+        .eq("kind", "describe_clip").gte("created_at", MONTH_START);
+      if ((count ?? 0) >= MONTHLY_LIMIT) {
+        await sb.from("index_runs").update({ status: "stopped", message: E.INDEX_LIMIT_MESSAGE || "Monthly clip limit reached.", finished_at: new Date().toISOString() }).eq("id", RUN_ID);
+        return log(`worker ${n}: monthly limit of ${MONTHLY_LIMIT} clips reached`);
+      }
+    }
     const { data, error } = await sb.rpc("claim_clip", { p_client_id: clientRow.id });
     if (error) throw error;
     const clip = data?.[0];

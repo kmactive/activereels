@@ -5,11 +5,21 @@ import { Sandbox } from "@vercel/sandbox";
 import { env } from "./env";
 import { db } from "./supabase";
 import { connectionRefreshToken } from "./google";
+import { clipQuota, limitMessage, monthStart } from "./quota";
 
 const WORKDIR = "/vercel/sandbox/indexer";
 
 /** Start (or restart) a background indexer for a run. Returns the sandbox name. */
-export async function launchIndexer(runId: string): Promise<string> {
+export async function launchIndexer(runId: string): Promise<string | null> {
+  // Don't start a sandbox at all once this month's clip allowance is used up.
+  const quota = await clipQuota();
+  if (quota.remaining === 0) {
+    await db()
+      .from("index_runs")
+      .update({ status: "stopped", message: limitMessage(quota), finished_at: new Date().toISOString() })
+      .eq("id", runId);
+    return null;
+  }
   const [script, pkg] = await Promise.all([
     fs.readFile(path.join(process.cwd(), "worker/indexer.mjs"), "utf8"),
     fs.readFile(path.join(process.cwd(), "worker/package.json"), "utf8"),
@@ -24,6 +34,9 @@ export async function launchIndexer(runId: string): Promise<string> {
     GEMINI_PRICE_OUTPUT_PER_M: String(env.priceOut()),
     GEMINI_PRICE_EMBED_PER_M: String(env.priceEmbed()),
     INDEX_CONCURRENCY: process.env.INDEX_CONCURRENCY || "2",
+    INDEX_MONTHLY_CLIP_LIMIT: String(quota.limit),
+    INDEX_MONTH_START: monthStart().toISOString(),
+    INDEX_LIMIT_MESSAGE: limitMessage({ ...quota, used: quota.limit }),
   };
   // Drive access for this client's footage: their connected Google account, or the shared service account.
   const { data: run } = await db().from("index_runs").select("clients(google_connection_id)").eq("id", runId).single();

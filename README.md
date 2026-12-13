@@ -18,6 +18,7 @@ Coming next: Slice 3 (editor) and Slice 4 (export to Drive).
 | Semantic search | `match_moments` in Postgres (pgvector), `app/api/clients/[id]/search` |
 | Auto-assembly rules | `lib/assemble.ts`, timing in `lib/timing.ts` |
 | Cost log | `ai_calls` table; shown on the indexing card |
+| Monthly clip cap (default 40, `INDEX_MONTHLY_CLIP_LIMIT`, 0 = off) | `lib/quota.ts`, checked before a sandbox starts and before each clip |
 
 Rules built into the assembler:
 - The person's face goes first when possible.

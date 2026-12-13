@@ -8,6 +8,8 @@ export type Client = {
   created_at: string;
 };
 
+export type ClipQuota = { limit: number; used: number; remaining: number | null; resetsAt: string };
+
 export type IndexRun = {
   id: string;
   client_id: string;

@@ -1,6 +1,7 @@
 import { db } from "@/lib/supabase";
 import { fail, ok } from "@/lib/http";
 import { runWithEta } from "@/lib/runs";
+import { clipQuota } from "@/lib/quota";
 
 export async function GET(_req: Request, ctx: RouteContext<"/api/clients/[id]">) {
   try {
@@ -16,7 +17,7 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/clients/[id]">)
       .maybeSingle();
     const { data: costRows } = await db().from("ai_calls").select("cost_usd").eq("client_id", id);
     const totalCost = (costRows ?? []).reduce((s, r) => s + Number(r.cost_usd), 0);
-    return ok({ client, run: run ? await runWithEta(run) : null, totalCost });
+    return ok({ client, run: run ? await runWithEta(run) : null, totalCost, quota: await clipQuota() });
   } catch (e) {
     return fail(e);
   }
