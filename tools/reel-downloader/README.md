@@ -41,6 +41,27 @@ Keep the Terminal window open while you use it; close it to stop.
 - It does **not** remove logos or text burned into the video itself, and it
   does not get around DRM.
 
+## Repost batch (WarriorBabe reposts)
+
+Downloads every repost in one go, so the team gets the original file
+instead of a "download from snaptik" note.
+
+1. Claude keeps the **Repost queue** sheet up to date. It lives in the
+   shared Drive folder **WarriorBabe Reposts (original reel files)**
+   (anyone with the link can view and edit). One row per repost: ClickUp
+   task, original post link, and the file name to save it under.
+2. Double-click **Repost Batch.command**. It uses your Chrome login for
+   Instagram. It reads the sheet link from `reposts-sheet.txt`.
+3. Each reel is saved as `WB Repost NN - <title> [<ClickUp task id>].mp4`:
+   - If Google Drive for desktop is installed and that folder is in your
+     My Drive, files go straight into it and upload on their own.
+   - Otherwise they go to `Downloads/Reels/Reposts/`. Drag them into the
+     Drive folder.
+4. Tell Claude when they're in Drive. Claude matches each file to its
+   ClickUp task by the id in the name and adds the Drive link to the task.
+
+Rerunning is safe: files you already have are skipped.
+
 ## Command line (optional)
 
 ```

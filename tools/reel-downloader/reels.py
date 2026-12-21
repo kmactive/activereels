@@ -15,6 +15,7 @@ Free replacement for the paid Apify download actors. Built on yt-dlp.
     uv run reels.py URL [URL ...]        # download from the command line
     uv run reels.py --file links.txt     # one link per line
     uv run reels.py --browser chrome URL # use your Chrome login (Instagram/Facebook)
+    uv run reels.py --reposts SHEET_URL --browser chrome   # repost batch
 
 Only use it for your clients' own content or content you have rights to.
 It downloads the file the platform serves; it does not remove watermarks
@@ -196,6 +197,87 @@ def _hint(url: str, msg: str, browser: str | None) -> str:
     return ""
 
 
+# ------------------------------------------------------------- repost batch
+
+REPOSTS_FOLDER = "WarriorBabe Reposts (original reel files)"
+
+
+def reposts_dir() -> Path:
+    """Save straight into the shared Drive folder when Google Drive for
+    desktop is installed (it uploads on its own); else a local folder that
+    gets dragged into Drive."""
+    cloud = Path.home() / "Library" / "CloudStorage"
+    for root in sorted(cloud.glob("GoogleDrive-*")):
+        for top in ("My Drive", "Mon Drive", "Shared drives"):
+            hit = root / top / REPOSTS_FOLDER
+            if hit.is_dir():
+                return hit
+    return Path.home() / "Downloads" / "Reels" / "Reposts"
+
+
+def _sheet_csv_url(src: str) -> str:
+    """Turn a Google Sheet link into its CSV export link."""
+    if "docs.google.com/spreadsheets/d/" in src and "export" not in src:
+        sheet_id = src.split("/spreadsheets/d/")[1].split("/")[0]
+        return f"https://docs.google.com/spreadsheets/d/{sheet_id}/export?format=csv"
+    return src
+
+
+def read_queue(src: str) -> list[dict]:
+    """Rows from the Repost queue sheet (or a local CSV) with at least
+    source_url and file_name."""
+    if src.startswith("http"):
+        import urllib.request
+        with urllib.request.urlopen(_sheet_csv_url(src), timeout=30) as r:
+            text = r.read().decode("utf-8-sig")
+    else:
+        text = Path(src).expanduser().read_text(encoding="utf-8-sig")
+    rows = list(csv.DictReader(text.splitlines()))
+    return [r for r in rows if (r.get("source_url") or "").startswith("http")
+            and (r.get("file_name") or "").strip()]
+
+
+def download_reposts(src: str, out_dir: Path | None = None,
+                     browser: str | None = None, log=print) -> list[dict]:
+    """Download every repost in the queue under its planned file name, so
+    each file can be matched back to its ClickUp task / calendar row.
+    Files that already exist are skipped, so it is safe to rerun."""
+    out_dir = Path(out_dir or reposts_dir()).expanduser()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    log(f"Saving reposts to: {out_dir}")
+    results = []
+    for row in read_queue(src):
+        url = row["source_url"].strip()
+        name = row["file_name"].strip()
+        stem = name[:-4] if name.lower().endswith(".mp4") else name
+        target = out_dir / f"{stem}.mp4"
+        if (row.get("status") or "").strip().lower() in ("done", "skip") or target.exists():
+            log(f"• already have {target.name}")
+            results.append({"url": url, "ok": True, "file": str(target), "skipped": True})
+            continue
+        log(f"→ {name}")
+        opts = options(out_dir, browser, log)
+        opts["outtmpl"] = str(out_dir / f"{stem}.%(ext)s")
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(url, download=True)
+                if info.get("_type") == "playlist":
+                    info = (info.get("entries") or [None])[0] or info
+                path = (info.get("requested_downloads") or [{}])[0].get("filepath") \
+                    or ydl.prepare_filename(info)
+            _write_log_row(out_dir, url, info, path)
+            log(f"✓ saved {Path(path).name}")
+            results.append({"url": url, "ok": True, "file": path})
+        except Exception as e:  # noqa: BLE001 - report and keep going
+            msg = str(e).replace("ERROR: ", "")
+            hint = _hint(url, msg, browser)
+            log(f"✗ {name}: {msg}" + (f"\n  tip: {hint}" if hint else ""))
+            results.append({"url": url, "ok": False, "error": msg, "tip": hint})
+    ok = sum(r["ok"] for r in results)
+    log(f"Done: {ok} of {len(results)} ready in {out_dir}")
+    return results
+
+
 # ---------------------------------------------------------------- local page
 
 PAGE = """<!doctype html><html><head><meta charset="utf-8">
@@ -341,7 +423,15 @@ def main(argv=None) -> int:
                     help="use this browser's logins (needed for most Instagram/Facebook)")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--no-open", action="store_true", help="don't open the browser page")
+    ap.add_argument("--reposts", metavar="SHEET_OR_CSV",
+                    help="download every row of the Repost queue sheet (or a CSV) "
+                         "under its planned file name")
     a = ap.parse_args(argv)
+
+    if a.reposts:
+        out = Path(a.out).expanduser() if a.out != str(DEFAULT_OUT) else None
+        res = download_reposts(a.reposts, out, a.browser)
+        return 0 if all(r["ok"] for r in res) else 1
 
     out = Path(a.out).expanduser()
     urls = list(a.urls)
